@@ -1,0 +1,56 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isChatUser() {
+      return request.auth != null
+        && request.auth.token.email in [
+          'yxlr@chat.invalid',
+          'shopao@chat.invalid'
+        ];
+    }
+
+    function signedInUsername() {
+      return request.auth.token.email == 'yxlr@chat.invalid'
+        ? 'Yxlr.'
+        : 'shopao';
+    }
+
+    match /messages/{messageId} {
+      allow read: if isChatUser();
+      allow create: if isChatUser()
+        && request.resource.data.keys().hasOnly([
+          'text',
+          'sender',
+          'createdAt'
+        ])
+        && request.resource.data.keys().hasAll([
+          'text',
+          'sender',
+          'createdAt'
+        ])
+        && request.resource.data.sender == signedInUsername()
+        && request.resource.data.text is string
+        && request.resource.data.text.size() > 0
+        && request.resource.data.text.size() <= 1000
+        && request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
+
+      match /reactions/{userId} {
+        allow read: if isChatUser()
+          && exists(/databases/$(database)/documents/messages/$(messageId));
+        allow create, update: if isChatUser()
+          && userId == request.auth.uid
+          && exists(/databases/$(database)/documents/messages/$(messageId))
+          && request.resource.data.keys().hasOnly(['emoji', 'updatedAt'])
+          && request.resource.data.keys().hasAll(['emoji', 'updatedAt'])
+          && request.resource.data.emoji in [
+            '❤️', '😂', '😔', '😮', '🥹', '😗'
+          ]
+          && request.resource.data.updatedAt == request.time;
+        allow delete: if isChatUser()
+          && userId == request.auth.uid;
+      }
+    }
+  }
+}
